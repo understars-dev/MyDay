@@ -99,7 +99,7 @@ async function bodyOf(req) {
   let raw = "";
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 1e6) throw new Error("Слишком большой запрос");
+    if (raw.length > 8e6) throw new Error("Файл резервной копии слишком большой");
   }
   try {
     return raw ? JSON.parse(raw) : {};
@@ -165,7 +165,48 @@ async function api(req, res, path) {
     const data = {};
     for (const [name, c] of Object.entries(collections)) data[name] = db.prepare(`SELECT * FROM ${c.table}`).all().map(parseRow);
     data.habit_completions = db.prepare("SELECT * FROM habit_completions").all();
+    data.comments = db.prepare("SELECT * FROM comments").all();
+    data.settings = Object.fromEntries(db.prepare("SELECT key,value FROM app_settings").all().map((x) => [x.key, x.value]));
     return send(res, 200, data);
+  }
+  if (path === "/api/import" && req.method === "POST") {
+    const data = await bodyOf(req);
+    const names = Object.keys(collections);
+    if (!data || !names.every((n) => Array.isArray(data[n])) || (data.habit_completions != null && !Array.isArray(data.habit_completions)) || (data.comments != null && !Array.isArray(data.comments)) || (data.settings != null && (typeof data.settings !== "object" || Array.isArray(data.settings)))) throw new Error("Файл не похож на резервную копию планировщика");
+    const total = [...names.map((n) => data[n].length), (data.habit_completions || []).length, (data.comments || []).length].reduce((a,b) => a+b, 0);
+    if (total > 5000) throw new Error("В резервной копии слишком много записей");
+    const specs = {
+      projects: ["id","name","description","status","deadline","notes","color","created_at"],
+      tasks: ["id","title","description","priority","status","project_id","due_date","start_date","planned_minutes","actual_minutes","tags","recurrence","created_at","completed_at"],
+      schedule: ["id","title","description","date","start_time","end_time","color","task_ids","completed","weekdays","created_at"],
+      habits: ["id","name","description","weekdays","color","created_at"],
+      notes: ["id","title","content","category","tags","project_id","pinned","created_at","updated_at"]
+    };
+    const insertRows = (table, fields, rows, jsonKeys = [], boolKeys = []) => {
+      for (const row of rows) {
+        if (!row || !Number.isSafeInteger(Number(row.id)) || Number(row.id) < 1) throw new Error("В резервной копии найдена запись с некорректным ID");
+        const values = fields.map((f) => {
+          let v = f === "id" ? Number(row.id) : (row[f] ?? null);
+          if (jsonKeys.includes(f)) v = JSON.stringify(Array.isArray(v) ? v : []);
+          if (boolKeys.includes(f)) v = v ? 1 : 0;
+          return v;
+        });
+        db.prepare(`INSERT INTO ${table}(${fields.join(",")}) VALUES(${fields.map(() => "?").join(",")})`).run(...values);
+      }
+    };
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const table of ["comments","habit_completions","tasks","schedule_blocks","notes","habits","projects","app_settings"]) db.exec(`DELETE FROM ${table}`);
+      for (const n of ["projects","tasks","schedule","habits","notes"]) {
+        const table = n === "schedule" ? "schedule_blocks" : n;
+        insertRows(table, specs[n], data[n], ["tags","task_ids","weekdays"], ["completed","pinned"]);
+      }
+      insertRows("habit_completions", ["id","habit_id","date","created_at"], data.habit_completions || []);
+      insertRows("comments", ["id","task_id","content","created_at"], data.comments || []);
+      for (const [k,v] of Object.entries(data.settings || {})) if (["theme","font_size","timer_state"].includes(k)) db.prepare("INSERT INTO app_settings(key,value) VALUES(?,?)").run(k, String(v));
+      db.exec("COMMIT");
+    } catch (error) { db.exec("ROLLBACK"); throw error; }
+    return send(res, 200, { ok: true });
   }
   if (path === "/api/settings" && req.method === "GET") return send(res, 200, Object.fromEntries(db.prepare("SELECT key,value FROM app_settings").all().map((x) => [x.key, x.value])));
   if (path === "/api/settings" && req.method === "PUT") {

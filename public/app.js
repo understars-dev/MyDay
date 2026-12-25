@@ -199,7 +199,7 @@ function statsPage() {
   return `${pageHead("Статистика", "Наблюдайте за ритмом без условных оценок.")}<div class="stat-grid">${statCard("Задач выполнено", done.length, "За всё время", "✓")}${statCard("На сегодня", planned, "Запланировано", "☷")}${statCard("Доля выполнения", `${planned ? Math.round(state.tasks.filter((t) => t.due_date === localDate() && t.status === "done").length / planned * 100) : 0}%`, "От запланированных на сегодня", "◴")}${statCard("Просрочено", overdue.length, "Требуют нового решения", "◷")}</div><div class="layout-grid"><section class="panel"><div class="panel-head"><div><h2>Выполненные задачи</h2><p>Фактически отмечено за последние 7 дней</p></div><span class="badge">Неделя</span></div><div class="stats-bars">${days.map((d) => `<div class="bar-wrap"><span class="bar-value">${d.n || ""}</span><div class="bar" style="height:${d.n / max * 78}%"></div><span class="bar-label">${esc(d.label)}</span></div>`).join("")}</div></section><section class="panel"><div class="panel-head"><div><h2>Приоритеты задач</h2><p>Распределение текущего списка</p></div></div>${byPriority.map(({ p, n }) => `<div class="completion-row" style="margin:14px 0"><i class="priority-dot priority-${p}"></i><span style="width:105px">${priorityNames[p]}</span><div class="progress-track" style="flex:1"><span style="width:${state.tasks.length ? n / state.tasks.length * 100 : 0}%;background:${p === "urgent_important" ? "#dd6872" : p === "urgent" ? "#e8a15d" : p === "important" ? "#7771d5" : "#a6abb5"}"></span></div><span>${n}</span></div>`).join("")}<div class="divider"></div><div class="completion-row"><span>Привычек отмечено на неделе</span><strong style="margin-left:auto">${state.completions.filter((c) => weekDates().includes(c.date)).length}</strong></div></section></div>`;
 }
 function settingsPage() {
-  return `${pageHead("Настройки", "Настройте внешний вид и сохраните свои данные.")}<section class="panel settings-list"><div class="settings-row"><div><strong>Тёмная тема</strong><p>Комфортный режим для вечернего планирования.</p></div><button class="switch ${state.theme === "dark" ? "on" : ""}" data-action="theme" aria-label="Переключить тему"></button></div><div class="settings-row"><div><strong>Резервная копия</strong><p>Скачать ваши задачи, проекты, расписание, привычки и заметки в JSON.</p></div><button class="button small" data-action="export">↓ Скачать данные</button></div><div class="settings-row"><div><strong>Данные приложения</strong><p>Хранятся локально в SQLite в папке data проекта.</p></div><span class="badge green">Сохранение включено</span></div><div class="settings-row"><div><strong>Быстрые клавиши</strong><p><kbd>N</kbd> новая задача · <kbd>/</kbd> поиск · <kbd>Esc</kbd> закрыть окно</p></div><span class="badge">Готово</span></div><div class="settings-row"><div><strong>Аккаунт</strong><p>Завершить сеанс на этом устройстве.</p></div><button class="button small" data-action="logout">Выйти</button></div></section>`;
+  return `${pageHead("Настройки", "Настройте внешний вид и сохраните свои данные.")}<section class="panel settings-list"><div class="settings-row"><div><strong>Тёмная тема</strong><p>Комфортный режим для вечернего планирования.</p></div><button class="switch ${state.theme === "dark" ? "on" : ""}" data-action="theme" aria-label="Переключить тему"></button></div><div class="settings-row"><div><strong>Резервная копия</strong><p>Экспортируйте или восстановите задачи, проекты, расписание, привычки, заметки и настройки.</p></div><div class="button-group"><button class="button small" data-action="export">↓ Скачать файл</button><button class="button small" data-action="import">↑ Загрузить файл</button><input id="backup-file" type="file" accept="application/json,.json" hidden></div></div><div class="settings-row"><div><strong>Данные приложения</strong><p>Хранятся локально в SQLite в папке data проекта.</p></div><span class="badge green">Сохранение включено</span></div><div class="settings-row"><div><strong>Быстрые клавиши</strong><p><kbd>N</kbd> новая задача · <kbd>/</kbd> поиск · <kbd>Esc</kbd> закрыть окно</p></div><span class="badge">Готово</span></div><div class="settings-row"><div><strong>Аккаунт</strong><p>Завершить сеанс на этом устройстве.</p></div><button class="button small" data-action="logout">Выйти</button></div></section>`;
 }
 function render() {
   document.body.classList.toggle("dark", state.theme === "dark");
@@ -544,6 +544,9 @@ document.addEventListener("click", async (e) => {
         toast("Резервная копия скачана");
         break;
       }
+      case "import":
+        $("#backup-file")?.click();
+        break;
     }
   } catch (err) {
     toast(err.message, true);
@@ -586,6 +589,18 @@ document.addEventListener("click", async (e) => {
   if (block) modalDelete = { type: "schedule", id: block.dataset.id };
 }, true);
 document.addEventListener("change", async (e) => {
+  if (e.target.id === "backup-file" && e.target.files?.[0]) {
+    const file = e.target.files[0];
+    try {
+      if (file.size > 8 * 1024 * 1024) throw Error("Файл резервной копии больше 8 МБ");
+      const backup = JSON.parse(await file.text());
+      if (!confirm("Загрузка заменит текущие задачи, проекты, расписание, привычки, заметки и настройки. Продолжить?")) return;
+      await api("import", { method: "POST", body: JSON.stringify(backup) });
+      toast("Данные восстановлены");
+      await refresh();
+    } catch (err) { toast(err.message || "Не удалось прочитать файл", true); }
+    finally { e.target.value = ""; }
+  }
   if (e.target.id === "task-filter") {
     state.taskFilter = e.target.value;
     render();
