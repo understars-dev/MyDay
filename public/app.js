@@ -19,7 +19,7 @@ const statusNames = { inbox: "Входящие", planned: "Запланиров�
 const priorityNames = { urgent_important: "Важно и срочно", urgent: "Срочно", important: "Важно", someday: "Неважно" };
 const priorityInfo = { urgent_important: ["Важно и срочно", "Важное и требует немедленного внимания"], urgent: ["Срочно", "Есть ограничение по времени"], important: ["Важно", "Вклад в долгосрочные цели"], someday: ["Неважно", "Идеи и дела без высокого приоритета"] };
 const priorityOrder = ["urgent_important", "urgent", "important", "someday"];
-const pages = { today: "Главная", schedule: "Расписание", timer: "Таймер", tasks: "Задачи", projects: "Проекты", habits: "Привычки", notes: "Заметки", stats: "Статистика", settings: "Настройки" };
+const pages = { today: "Главная", schedule: "Расписание", calendar: "Календарь", timer: "Таймер", tasks: "Задачи", projects: "Проекты", habits: "Привычки", notes: "Заметки", stats: "Статистика", settings: "Настройки" };
 const state = { page: "today", date: localDate(), tasks: [], projects: [], schedule: [], habits: [], notes: [], completions: [], settings: {}, view: "matrix", taskFilter: "all", scheduleMode: "day", search: "", theme: "light", font_size: "medium", timer: { durationMs: 0, remainingMs: 0, running: false, endAt: 0 } };
 function esc(s = "") {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -128,6 +128,29 @@ function schedulePage() {
   }
   return `${pageHead("Расписание", "Добавляйте занятия и повторы по дням недели.", `<button class="button primary" data-action="new-block">＋ Новый блок</button>`)}<div class="task-page-toolbar"><div class="segmented"><button class="active" data-schedule-mode="day">День</button><button data-schedule-mode="week">Неделя</button></div>${dateControls()}</div><section class="panel"><div class="panel-head"><div><h2>${esc(todayLabel())}</h2><p>Блоки дня · интервал может продолжаться после полуночи</p></div><span class="badge">${blocks.length} ${plural(blocks.length, "блок", "блока", "блоков")}</span></div>${scheduleRows(blocks)}</section>`;
 }
+function calendarPage() {
+  const selected = dateObj(state.date);
+  const monthStart = new Date(selected.getFullYear(), selected.getMonth(), 1);
+  const gridStart = new Date(monthStart);
+  gridStart.setDate(1 - (monthStart.getDay() + 6) % 7);
+  const dates = Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(gridStart);
+    date.setDate(gridStart.getDate() + index);
+    return localDate(date);
+  });
+  const monthTitle = selected.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+  const days = dates.map((date) => {
+    const day = dateObj(date);
+    const tasks = state.tasks.filter((task) => task.due_date === date || task.start_date === date);
+    const blocks = getSchedule(date);
+    const inMonth = day.getMonth() === selected.getMonth();
+    const visibleBlocks = blocks.slice(0, Math.max(0, 3 - Math.min(tasks.length, 3)));
+    return `<article class="calendar-day ${inMonth ? "" : "outside-month"} ${date === state.date ? "selected" : ""} ${date === localDate() ? "today" : ""}"><button class="calendar-date" data-action="calendar-select" data-date="${date}">${day.getDate()}</button><div class="calendar-events">${tasks.slice(0, 3).map((task) => `<button class="calendar-event task-event ${task.status === "done" ? "complete" : ""}" data-action="task-details" data-id="${task.id}" title="${esc(task.title)}">${esc(task.title)}</button>`).join("")}${visibleBlocks.map((block) => `<button class="calendar-event schedule-event" data-action="edit-block" data-id="${block.id}" title="${esc(block.title)}">${esc(block.start_time)} ${esc(block.title)}</button>`).join("")}${tasks.length + blocks.length > 3 ? `<span class="calendar-more">+${tasks.length + blocks.length - 3} ещё</span>` : ""}</div></article>`;
+  }).join("");
+  const dayTasks = [...new Map(state.tasks.filter((task) => task.due_date === state.date || task.start_date === state.date).map((task) => [task.id, task])).values()];
+  const dayBlocks = getSchedule(state.date);
+  return `${pageHead("Календарь", "Сроки задач и занятия по дням.", `<button class="button" data-action="calendar-today">Сегодня</button>`)}<section class="panel calendar-panel"><div class="calendar-toolbar"><button class="icon-square" data-action="calendar-step" data-delta="-1" aria-label="Предыдущий месяц">‹</button><h2>${esc(monthTitle)}</h2><button class="icon-square" data-action="calendar-step" data-delta="1" aria-label="Следующий месяц">›</button></div><div class="calendar-grid calendar-weekdays">${daysShort.map((day) => `<div>${day}</div>`).join("")}</div><div class="calendar-grid">${days}</div></section><section class="panel calendar-agenda"><div class="panel-head"><div><h2>${esc(dateRu(state.date, { weekday: true }))}</h2><p>Задачи и занятия на выбранную дату</p></div><button class="button small" data-action="new-block" data-date="${state.date}">＋ Добавить занятие</button></div><div class="calendar-agenda-grid"><div><h3>Задачи</h3>${dayTasks.length ? dayTasks.map((task) => `<button class="agenda-item" data-action="task-details" data-id="${task.id}"><span class="priority-dot priority-${task.priority}"></span><span>${esc(task.title)}</span><span class="agenda-meta">${statusNames[task.status]}</span></button>`).join("") : '<p class="calendar-empty">Нет задач на эту дату.</p>'}</div><div><h3>Расписание</h3>${dayBlocks.length ? dayBlocks.map((block) => `<button class="agenda-item" data-action="edit-block" data-id="${block.id}"><span class="agenda-time">${esc(block.start_time)}</span><span>${esc(block.title)}</span><span class="agenda-meta">${esc(block.end_time)}</span></button>`).join("") : '<p class="calendar-empty">Нет запланированных занятий.</p>'}</div></div></section>`;
+}
 function plural(n, a, b, c) {
   return n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 }
@@ -185,7 +208,7 @@ function render() {
   $("#sidebar-date").textContent = dateRu(localDate(), { weekday: true });
   $("#nav-task-count").textContent = state.tasks.filter((t) => !["done", "cancelled"].includes(t.status)).length;
   $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === state.page));
-  const renders = { today: todayPage, schedule: schedulePage, timer: timerPage, tasks: tasksPage, projects: projectsPage, habits: habitsPage, notes: notesPage, stats: statsPage, settings: settingsPage };
+  const renders = { today: todayPage, schedule: schedulePage, calendar: calendarPage, timer: timerPage, tasks: tasksPage, projects: projectsPage, habits: habitsPage, notes: notesPage, stats: statsPage, settings: settingsPage };
   $("#page-content").innerHTML = renders[state.page]();
 }
 async function refresh() {
@@ -484,6 +507,22 @@ document.addEventListener("click", async (e) => {
         render();
         break;
       }
+      case "calendar-select":
+        state.date = btn.dataset.date;
+        render();
+        break;
+      case "calendar-step": {
+        const d = dateObj(state.date);
+        d.setDate(1);
+        d.setMonth(d.getMonth() + Number(btn.dataset.delta));
+        state.date = localDate(d);
+        render();
+        break;
+      }
+      case "calendar-today":
+        state.date = localDate();
+        render();
+        break;
       case "close-modal":
         closeModal();
         break;
