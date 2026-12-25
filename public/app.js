@@ -47,7 +47,7 @@ function taskMeta(t) {
   return `<div class="task-meta">${priorityBadge(t.priority)}${t.due_date ? `<span>◷ ${esc(dateRu(t.due_date, { month: "short" }))}</span>` : ""}${t.project_id ? `<span>· ${esc(projectName(t.project_id))}</span>` : ""}</div>`;
 }
 function taskRow(t, compact = false) {
-  return `<div class="task-row"><button class="check-button ${t.status === "done" ? "checked" : ""}" data-action="complete-task" data-id="${t.id}" title="${t.status === "done" ? "Вернуть задачу" : "Отметить выполненной"}">${t.status === "done" ? "✓" : ""}</button><div class="task-info"><div class="task-title ${t.status === "done" ? "done" : ""}" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</div>${compact ? "" : taskMeta(t)}</div><button class="icon-button" data-action="edit-task" data-id="${t.id}" aria-label="Редактировать" title="Редактировать">✎</button></div>`;
+  return `<div class="task-row" data-action="task-details" data-id="${t.id}"><button class="check-button ${t.status === "done" ? "checked" : ""}" data-action="complete-task" data-id="${t.id}" title="${t.status === "done" ? "Вернуть задачу" : "Отметить выполненной"}">${t.status === "done" ? "✓" : ""}</button><div class="task-info"><div class="task-title ${t.status === "done" ? "done" : ""}">${esc(t.title)}</div>${compact ? "" : taskMeta(t)}</div><button class="icon-button" data-action="edit-task" data-id="${t.id}" aria-label="Редактировать" title="Редактировать">✎</button></div>`;
 }
 function pageHead(title, subtitle, actions = "") {
   return `<div class="page-heading"><div><div class="eyebrow">${esc(dateRu(state.date, { weekday: true }).toLocaleUpperCase("ru-RU"))} · МОЁ ПРОСТРАНСТВО</div><h1>${title}</h1><p>${subtitle || ""}</p></div><div class="heading-actions">${actions}</div></div>`;
@@ -89,7 +89,7 @@ function todayPage() {
   return `${pageHead(esc(dateRu(state.date, { weekday: true })), `Сегодня · ${now}`, dateControls())}<section class="stat-grid">${statCard("Задач на день", tasks.length, `${done} выполнено`, "☷")}${statCard("Выполнено", `${progress}%`, `${done} из ${tasks.length} задач`, "✓")}${statCard("Просрочено", overdue, overdue ? "Нужно проверить" : "Нет просроченных задач", "◷")}${statCard("Следующий блок", upcoming ? esc(upcoming.start_time) : "—", upcoming ? esc(upcoming.title) : "Свободное время", "▦")}</section><section class="layout-grid"><div class="panel"><div class="panel-head"><div><h2>Распорядок дня</h2><p>${esc(dateRu(state.date, { weekday: true }))}</p></div><button class="text-button" data-page="schedule">Все расписание →</button></div>${scheduleRows(getSchedule())}<button class="quick-add" data-action="new-block">＋ Добавить занятие</button></div><div class="panel"><div class="panel-head"><div><h2>План на день</h2><p>${done} из ${tasks.length} выполнено</p></div><button class="text-button" data-page="tasks">Все задачи →</button></div>${tasks.length ? `<div class="task-list">${tasks.map((t) => taskRow(t)).join("")}</div>` : `<div class="empty-state"><div class="empty-icon">☷</div><strong>На этот день задач пока нет</strong><p>Добавьте задачу или выберите её из списка.</p><button class="button small" data-action="new-task">＋ Новая задача</button></div>`}<button class="quick-add" data-action="new-task">＋ Быстро добавить задачу</button></div></section>`;
 }
 function taskCard(t) {
-  return `<div class="task-card" data-action="edit-task" data-id="${t.id}" role="button" tabindex="0" aria-label="Редактировать задачу: ${esc(t.title)}"><div class="task-card-title">${esc(t.title)}</div><div class="task-meta"><button class="check-button ${t.status === "done" ? "checked" : ""}" data-action="complete-task" data-id="${t.id}" aria-label="Отметить задачу">${t.status === "done" ? "✓" : ""}</button>${priorityBadge(t.priority)}${t.due_date ? `<span>${esc(dateRu(t.due_date, { month: "short" }))}</span>` : ""}</div></div>`;
+  return `<div class="task-card" data-action="task-details" data-id="${t.id}" role="button" tabindex="0" aria-label="Открыть задачу: ${esc(t.title)}"><div class="task-card-title">${esc(t.title)}</div><div class="task-meta"><button class="check-button ${t.status === "done" ? "checked" : ""}" data-action="complete-task" data-id="${t.id}" aria-label="Отметить задачу">${t.status === "done" ? "✓" : ""}</button>${priorityBadge(t.priority)}${t.due_date ? `<span>${esc(dateRu(t.due_date, { month: "short" }))}</span>` : ""}</div></div>`;
 }
 function tasksPage() {
   let filtered = state.tasks.filter((t) => state.taskFilter === "all" || t.status === state.taskFilter);
@@ -108,7 +108,7 @@ function tasksPage() {
     const cols = ["inbox", "planned", "in_progress", "done"];
     content = `<div class="kanban">${cols.map((s) => {
       const group = filtered.filter((t) => t.status === s);
-      return `<div class="kanban-col"><div class="kanban-head">${statusNames[s]} <span class="quadrant-count">${group.length}</span></div>${group.map((t) => `<div class="kanban-task"><div class="task-card-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</div>${taskMeta(t)}<select class="filter-select task-status-select" data-task-id="${t.id}" aria-label="Статус задачи">${Object.entries(statusNames).map(([v, n]) => `<option value="${v}" ${t.status === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>`).join("")}<button class="quick-add" data-action="new-task">＋ Добавить задачу</button></div>`;
+      return `<div class="kanban-col"><div class="kanban-head">${statusNames[s]} <span class="quadrant-count">${group.length}</span></div>${group.map((t) => `<div class="kanban-task"><div class="task-card-title" data-action="task-details" data-id="${t.id}">${esc(t.title)}</div>${taskMeta(t)}<select class="filter-select task-status-select" data-task-id="${t.id}" aria-label="Статус задачи">${Object.entries(statusNames).map(([v, n]) => `<option value="${v}" ${t.status === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>`).join("")}<button class="quick-add" data-action="new-task">＋ Добавить задачу</button></div>`;
     }).join("")}</div>`;
   }
   return `${pageHead("Задачи", "Расставьте приоритеты, сроки и проекты.")} ${toolbar}${content}`;
@@ -229,6 +229,48 @@ function openModal(title, html, saveLabel = "Сохранить", deletion = mod
   root.innerHTML = `<div class="modal-backdrop" data-action="backdrop-close"><section class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2><button type="button" class="icon-button" data-action="close-modal">×</button></div><form id="active-form"><div class="form-grid">${html}</div><div class="modal-actions">${deletion ? `<button type="button" class="button ghost" style="color:var(--red)" data-action="delete-record" data-type="${deletion.type}" data-id="${deletion.id}">Удалить</button>` : `<button type="button" class="button ghost" data-action="close-modal">Отмена</button>`}<div class="modal-actions-right"><button class="button primary" type="submit">${saveLabel}</button></div></div></form></section></div>`;
   root.querySelector("form").addEventListener("submit", saveModal);
   root.querySelector("input,textarea,select")?.focus();
+}
+async function showTaskDetails(taskId) {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task) return;
+
+  let comments = [];
+  try {
+    comments = await api(`comments/${task.id}`);
+  } catch (error) {
+    toast(error.message, true);
+  }
+
+  const details = [
+    ["Статус", statusNames[task.status] || task.status],
+    ["Приоритет", priorityNames[task.priority] || task.priority],
+    ["Проект", projectName(task.project_id) || "Без проекта"],
+    ["Срок", task.due_date ? dateRu(task.due_date) : "Не задан"],
+    ["Начало", task.start_date ? dateRu(task.start_date) : "Не задано"],
+    ["План", task.planned_minutes ? `${task.planned_minutes} мин` : "Не указан"],
+    ["Фактически", task.actual_minutes ? `${task.actual_minutes} мин` : "—"],
+    ["Теги", task.tags?.length ? task.tags.join(", ") : "—"]
+  ];
+  const commentsMarkup = comments.length
+    ? comments.map((comment) => `<article class="task-comment"><p>${esc(comment.content)}</p><time>${esc(comment.created_at?.slice(0, 16) || "")}</time></article>`).join("")
+    : '<p class="task-detail-empty">Комментариев пока нет.</p>';
+
+  $("#modal-root").innerHTML = `<div class="modal-backdrop" data-action="backdrop-close"><section class="modal task-detail-modal" role="dialog" aria-modal="true" aria-label="Подробности задачи"><header class="task-detail-header"><div><div class="eyebrow">ЗАДАЧА · ${task.id}</div><h2>${esc(task.title)}</h2></div><button type="button" class="icon-button" data-action="close-modal" aria-label="Закрыть">×</button></header><div class="task-detail-layout"><main class="task-detail-main"><section class="task-detail-section"><h3>Описание</h3><div class="task-detail-description">${task.description ? esc(task.description) : '<span class="task-detail-empty">Описание не добавлено.</span>'}</div></section><section class="task-detail-section"><h3>Комментарии</h3><div class="task-comments" id="task-comments">${commentsMarkup}</div><form id="task-comment-form" data-task-id="${task.id}"><textarea name="content" placeholder="Напишите комментарий…" required></textarea><button class="button primary small" type="submit">Добавить комментарий</button></form></section></main><aside class="task-detail-sidebar"><h3>Подробности</h3><dl>${details.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl><button class="button" data-action="edit-task" data-id="${task.id}">✎ Изменить задачу</button></aside></div></section></div>`;
+
+  $("#task-comment-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      await api(`comments/${task.id}`, { method: "POST", body: JSON.stringify({ content: new FormData(form).get("content") }) });
+      await showTaskDetails(task.id);
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+  });
 }
 let modalSave = null;
 function closeModal() {
@@ -375,6 +417,9 @@ document.addEventListener("click", async (e) => {
         break;
       case "new-task":
         taskForm(btn.dataset.priority ? { _priority: btn.dataset.priority } : {});
+        break;
+      case "task-details":
+        await showTaskDetails(record);
         break;
       case "edit-task":
         taskForm(state.tasks.find((t) => t.id === record) || {});
@@ -532,6 +577,11 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches('[data-action="task-details"][role="button"]')) {
+    e.preventDefault();
+    showTaskDetails(Number(e.target.dataset.id));
+    return;
+  }
   if (e.key === "Escape") closeModal();
   if ((e.key === "n" || e.key === "N") && !e.ctrlKey && !e.metaKey && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
     e.preventDefault();
