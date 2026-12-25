@@ -81,7 +81,11 @@ function clean(name, data) {
   return out;
 }
 async function handle(request, env, path) {
-  const db = env.DB, method = request.method;
+  const db = env.DPDB ?? env.DB;
+  if (!db || typeof db.prepare !== "function") {
+    return bad("D1 не подключена. Проверьте binding DPDB в настройках Cloudflare Pages.", 503);
+  }
+  const method = request.method;
   if (path === "auth/status" && method === "GET") {
     const account = await db.prepare("SELECT id,username FROM auth_user WHERE id=1").first();
     const user2 = await currentUser(request, db);
