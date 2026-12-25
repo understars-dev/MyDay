@@ -9,6 +9,7 @@ const jsonFields = new Set(["tags", "task_ids", "weekdays"]);
 const boolFields = new Set(["completed", "pinned"]);
 const defaults = { tasks: { priority: "important", status: "inbox" }, projects: { status: "active" }, schedule: { color: "#8b7cf6", completed: 0 }, habits: { color: "#60a891" }, notes: { category: "Прочее", pinned: 0 } };
 const cookieName = "daybook_session";
+const passwordHashIterations = 100_000;
 const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { "Cache-Control": "no-store", ...headers } });
 const bad = (message, status = 400) => json({ error: message }, status);
 const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
@@ -24,7 +25,7 @@ async function digest(value) {
 }
 async function passwordHash(password, salt) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: fromB64(salt), iterations: 21e4, hash: "SHA-256" }, key, 256));
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: fromB64(salt), iterations: passwordHashIterations, hash: "SHA-256" }, key, 256));
 }
 function cookie(request) {
   return (request.headers.get("Cookie") || "").split(";").map((v) => v.trim()).find((v) => v.startsWith(cookieName + "="))?.slice(cookieName.length + 1) || "";
