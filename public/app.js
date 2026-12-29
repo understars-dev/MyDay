@@ -1,3 +1,4 @@
+import { emptyTimer, parseTimer, remainingTime, isPaused, startTimer, pauseTimer, resumeTimer } from "./timer.js";
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const api = async (path, opts = {}) => {
   const r = await fetch("/api/" + path, { headers: { "Content-Type": "application/json" }, ...opts });
@@ -20,7 +21,7 @@ const priorityNames = { urgent_important: "Важно и срочно", urgent: 
 const priorityInfo = { urgent_important: ["Важно и срочно", "Важное и требует немедленного внимания"], urgent: ["Срочно", "Есть ограничение по времени"], important: ["Важно", "Вклад в долгосрочные цели"], someday: ["Неважно", "Идеи и дела без высокого приоритета"] };
 const priorityOrder = ["urgent_important", "urgent", "important", "someday"];
 const pages = { today: "Главная", schedule: "Расписание", calendar: "Календарь", timer: "Таймер", tasks: "Задачи", projects: "Проекты", habits: "Привычки", notes: "Заметки", stats: "Статистика", settings: "Настройки" };
-const state = { page: "today", date: localDate(), tasks: [], projects: [], schedule: [], habits: [], notes: [], completions: [], settings: {}, view: "matrix", taskFilter: "all", scheduleMode: "day", search: "", theme: "light", font_size: "medium", timer: { durationMs: 0, remainingMs: 0, running: false, endAt: 0 } };
+const state = { page: "today", date: localDate(), tasks: [], projects: [], schedule: [], habits: [], notes: [], completions: [], settings: {}, view: "matrix", taskFilter: "all", scheduleMode: "day", search: "", theme: "light", font_size: "medium", timer: emptyTimer() };
 function esc(s = "") {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
@@ -675,59 +676,54 @@ fontSettingObserver.observe($("#page-content"), { childList: true, subtree: true
 api("auth/status").then((s) => s.authenticated ? refresh() : showAuth(s.needsSetup)).catch((e) => {
   toast(e.message, true);
 });
-function parseTimer(value) {
-  try {
-    return { ...{ durationMs: 0, remainingMs: 0, running: false, endAt: 0 }, ...value ? JSON.parse(value) : {} };
-  } catch {
-    return { durationMs: 0, remainingMs: 0, running: false, endAt: 0 };
-  }
-}
-function timerRemaining() {
-  return Math.max(0, state.timer.running ? state.timer.endAt - Date.now() : state.timer.remainingMs);
-}
+function timerRemaining() { return remainingTime(state.timer); }
 function timerFormat(ms) {
   const n = Math.max(0, Math.ceil(ms / 1e3)), h = Math.floor(n / 3600), m = Math.floor(n % 3600 / 60), s = n % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 function timerPage() {
-  const t = state.timer;
-  return `${pageHead("Таймер", "Отсчёт на несколько часов. Таймер продолжится после обновления страницы.")}<section class="timer-panel"><div class="timer-clock" id="timer-clock">${timerFormat(timerRemaining())}</div><div class="timer-status" id="timer-status">${t.running ? "Идёт отсчёт" : t.remainingMs ? "На паузе" : "Готов к запуску"}</div><div class="timer-duration"><label>Часы<input id="timer-hours" type="number" min="0" max="99" value="${Math.floor((t.durationMs || 72e5) / 36e5)}" ${t.running ? "disabled" : ""}></label><label>Минуты<input id="timer-minutes" type="number" min="0" max="59" value="${Math.floor((t.durationMs || 72e5) % 36e5 / 6e4)}" ${t.running ? "disabled" : ""}></label></div><div class="timer-actions">${t.running ? '<button class="button primary" data-action="timer-pause">Ⅱ Пауза</button>' : '<button class="button primary" data-action="timer-start">▶ Запустить</button>'}<button class="button" data-action="timer-reset">↺ Сбросить</button></div></section>`;
+  const t = state.timer, paused = isPaused(t), locked = t.running || paused;
+  return `${pageHead("Таймер", "Отсчёт на несколько часов. Таймер продолжится после обновления страницы.")}<section class="timer-panel"><div class="timer-clock" id="timer-clock">${timerFormat(timerRemaining())}</div><div class="timer-status" id="timer-status">${t.running ? "Идёт отсчёт" : paused ? "На паузе" : "Готов к запуску"}</div><div class="timer-duration"><label>Часы<input id="timer-hours" type="number" min="0" max="99" value="${Math.floor((t.durationMs || 72e5) / 36e5)}" ${locked ? "disabled" : ""}></label><label>Минуты<input id="timer-minutes" type="number" min="0" max="59" value="${Math.floor((t.durationMs || 72e5) % 36e5 / 6e4)}" ${locked ? "disabled" : ""}></label></div><div class="timer-actions">${t.running ? '<button class="button primary" data-action="timer-pause">Ⅱ Пауза</button>' : paused ? '<button class="button primary" data-action="timer-resume">▶ Продолжить</button>' : '<button class="button primary" data-action="timer-start">▶ Запустить</button>'}<button class="button" data-action="timer-reset">↺ Сбросить</button></div></section>`;
 }
 async function saveTimer() {
   await api("settings", { method: "PUT", body: JSON.stringify({ timer_state: JSON.stringify(state.timer) }) });
 }
+let timerActionPending = false;
 document.addEventListener("click", async (e) => {
   const b = e.target.closest('[data-action^="timer-"]');
   if (!b) return;
   e.stopImmediatePropagation();
+  if (timerActionPending) return;
+  const previous = state.timer;
+  timerActionPending = true;
   try {
     if (b.dataset.action === "timer-start") {
-      const h = Math.max(0, Math.min(99, Number($("#timer-hours")?.value) || 0)), m = Math.max(0, Math.min(59, Number($("#timer-minutes")?.value) || 0)), duration = (h * 60 + m) * 6e4;
-      if (!duration) throw Error("Укажите продолжительность больше нуля");
-      state.timer = { durationMs: duration, remainingMs: duration, running: true, endAt: Date.now() + duration };
-      await saveTimer();
-      render();
+      if (state.timer.running || isPaused(state.timer)) return;
+      const h = Math.max(0, Math.min(99, Number($("#timer-hours")?.value) || 0)), m = Math.max(0, Math.min(59, Number($("#timer-minutes")?.value) || 0));
+      state.timer = startTimer((h * 60 + m) * 6e4);
     } else if (b.dataset.action === "timer-pause") {
-      state.timer.remainingMs = timerRemaining();
-      state.timer.running = false;
-      state.timer.endAt = 0;
-      await saveTimer();
-      render();
-    } else {
-      state.timer = { durationMs: 0, remainingMs: 0, running: false, endAt: 0 };
-      await saveTimer();
-      render();
-    }
+      state.timer = pauseTimer(state.timer);
+    } else if (b.dataset.action === "timer-resume") {
+      state.timer = resumeTimer(state.timer);
+    } else if (b.dataset.action === "timer-reset") {
+      state.timer = emptyTimer();
+    } else return;
+    await saveTimer();
+    render();
   } catch (err) {
+    state.timer = previous;
+    render();
     toast(err.message, true);
+  } finally {
+    timerActionPending = false;
   }
 }, true);
 setInterval(async () => {
-  if (!state.timer.running) return;
+  if (!state.timer.running || timerActionPending) return;
   const left = timerRemaining(), clock = $("#timer-clock");
   if (clock) clock.textContent = timerFormat(left);
   if (left <= 0) {
-    state.timer = { durationMs: 0, remainingMs: 0, running: false, endAt: 0 };
+    state.timer = emptyTimer();
     if ($("#timer-status")) $("#timer-status").textContent = "Время вышло";
     try {
       await saveTimer();
